@@ -1,15 +1,9 @@
 package net.foxmcloud.clientresetpacket.mixin;
 
 import io.netty.channel.Channel;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.DisconnectedScreen;
-import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.foxmcloud.clientresetpacket.ClientDisconnectScreen;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.TextComponent;
-import net.minecraft.network.chat.TranslatableComponent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,7 +22,8 @@ public class MixinNetworkManager {
 
     /**
      * @author danorris709 / FoxyCraftNetwork
-     * @reason Leave the reset's negotiating screen when the connection closes.
+     * @reason Leave the reset's negotiating screen when the connection closes. The channel is still closed on the
+     *         calling thread as in vanilla; the screen change is moved to the render thread (issue #37).
      */
     @Overwrite
     public void disconnect(Component reason) {
@@ -36,12 +31,8 @@ public class MixinNetworkManager {
             this.channel.close().awaitUninterruptibly();
             this.disconnectedReason = reason;
 
-            if (Minecraft.getInstance().screen instanceof GenericDirtMessageScreen dirtMessageScreen
-                    && dirtMessageScreen.getTitle() instanceof TranslatableComponent translatable
-                    && translatable.getKey().equals("connect.negotiating")) {
-                Minecraft.getInstance().setScreen(
-                        new DisconnectedScreen(new JoinMultiplayerScreen(new TitleScreen()), new TextComponent(""), disconnectedReason));
-            }
+            // May be called from the Netty thread; this hops to the render thread before touching any screen.
+            ClientDisconnectScreen.showIfNegotiating(this.disconnectedReason);
         }
     }
 }

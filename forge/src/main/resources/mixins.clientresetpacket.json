@@ -10,6 +10,7 @@
     "VanillaPacketFilterAccessor"
   ],
   "client": [
-    "MixinNetworkManager"
+    "MixinNetworkManager",
+    "MixinConnectionSend"
   ]
 }
