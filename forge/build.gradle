@@ -58,4 +58,41 @@ mixin {
     add sourceSets.main, "mixins.clientresetpacket.refmap.json"
 }
 
+// Fills ${version} in mods.toml from the build version (was hard-coded to 0.0.6).
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/mods.toml') {
+        expand 'version': project.version
+    }
+}
+
+// Plain-Java checks of the reset guard's decision logic (no game, no extra dependencies); runs as part of "check"/"build".
+task logicTest(type: JavaExec) {
+    group 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gg.chaldea.client.reset.packet.ResetSendGuardTest'
+}
+check.dependsOn logicTest
+
 build.finalizedBy('versionedRelease')
+
+// --- Reobfuscation ordering fix ---------------------------------------------------------------
+// MixinGradle's "configureReobfTaskForReobfJar" task hands the Mixin annotation processor's mapping file
+// (build/tmp/compileJava/compileJava-mappings.tsrg) to reobfJar. That file holds the SRG names of every
+// @Shadow field/method. In a single "./gradlew clean build" the configure task used to run BEFORE compileJava,
+// so the file did not exist yet, was silently skipped, and the jar shipped with dev names (channel,
+// disconnect, ...) in the mixin classes. Such a jar fails to load on a real client with
+// "@Shadow field channel was not located in the target class". Force the right order:
+tasks.matching { it.name.startsWith('configureReobfTaskFor') }.configureEach {
+    dependsOn tasks.named('compileJava')
+}
+// Safety net: refuse to build a jar if the mixin mapping file exists but was not given to the reobfuscation step.
+tasks.matching { it.name == 'reobfJar' }.configureEach { reobfTask ->
+    reobfTask.doFirst {
+        def mixinMappings = file("$buildDir/tmp/compileJava/compileJava-mappings.tsrg")
+        if (mixinMappings.exists() && mixinMappings.length() > 0 && !reobfTask.extraMappings.files.contains(mixinMappings)) {
+            throw new GradleException('reobfJar was not given the Mixin mapping file ' + mixinMappings +
+                    '; the jar would keep dev names in @Shadow members. Run the build again.')
+        }
+    }
+}
