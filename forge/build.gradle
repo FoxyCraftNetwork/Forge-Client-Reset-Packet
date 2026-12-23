@@ -58,4 +58,20 @@ mixin {
     add sourceSets.main, "mixins.clientresetpacket.refmap.json"
 }
 
+// Fills ${version} in mods.toml from the build version (was hard-coded to 0.0.6).
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/mods.toml') {
+        expand 'version': project.version
+    }
+}
+
+// Plain-Java checks of the reset guard's decision logic (no game, no extra dependencies); runs as part of "check"/"build".
+task logicTest(type: JavaExec) {
+    group 'verification'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'gg.chaldea.client.reset.packet.ResetSendGuardTest'
+}
+check.dependsOn logicTest
+
 build.finalizedBy('versionedRelease')
