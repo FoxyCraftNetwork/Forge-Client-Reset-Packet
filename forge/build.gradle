@@ -74,3 +74,24 @@ task logicTest(type: JavaExec) {
 check.dependsOn logicTest
 
 build.finalizedBy('versionedRelease')
+
+// --- Reobfuscation ordering fix ---------------------------------------------------------------
+// MixinGradle's "configureReobfTaskForReobfJar" task hands the Mixin annotation processor's mapping file
+// (build/tmp/compileJava/compileJava-mappings.tsrg) to reobfJar. That file holds the SRG names of every
+// @Shadow field/method. In a single "./gradlew clean build" the configure task used to run BEFORE compileJava,
+// so the file did not exist yet, was silently skipped, and the jar shipped with dev names (channel,
+// disconnect, ...) in the mixin classes. Such a jar fails to load on a real client with
+// "@Shadow field channel was not located in the target class". Force the right order:
+tasks.matching { it.name.startsWith('configureReobfTaskFor') }.configureEach {
+    dependsOn tasks.named('compileJava')
+}
+// Safety net: refuse to build a jar if the mixin mapping file exists but was not given to the reobfuscation step.
+tasks.matching { it.name == 'reobfJar' }.configureEach { reobfTask ->
+    reobfTask.doFirst {
+        def mixinMappings = file("$buildDir/tmp/compileJava/compileJava-mappings.tsrg")
+        if (mixinMappings.exists() && mixinMappings.length() > 0 && !reobfTask.extraMappings.files.contains(mixinMappings)) {
+            throw new GradleException('reobfJar was not given the Mixin mapping file ' + mixinMappings +
+                    '; the jar would keep dev names in @Shadow members. Run the build again.')
+        }
+    }
+}
