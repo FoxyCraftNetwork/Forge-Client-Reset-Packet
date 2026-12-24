@@ -104,26 +104,42 @@ public class ClientReset {
 		logger.info(RESETMARKER, "Received reset packet from server.");
 
 		if (!handleClear(context)) {
+			// The reset gives up here, before it arms the guard; stop dropping the PLAY packets that were held back
+			// since the reset packet arrived (the connection is being closed anyway, this just leaves nothing marked).
+			ResetSendGuard.clearResetRequested(connection);
 			return;
 		}
 
 		NetworkHooks.registerClientLoginChannel(connection);
-		connection.setProtocol(ConnectionProtocol.LOGIN);
-		connection.setListener(new ClientHandshakePacketListenerImpl(
-				connection, Minecraft.getInstance(), null, statusMessage -> {}
-		));
-		Minecraft.getInstance().pendingConnection = connection;
-		context.setPacketHandled(true);
+		// Issue #36: from here on, stale PLAY packets queued by the client thread are dropped instead of being
+		// encoded on the LOGIN channel. Armed before the protocol switch, cleared again if the reset fails; the guard
+		// also switches itself off once the new login has put the channel back in PLAY (see ResetSendGuard).
+		ResetSendGuard.arm(connection);
+		boolean complete = false;
 		try {
-			handshakeChannel.reply(
-				new HandshakeMessages.C2SAcknowledge(),
-				(NetworkEvent.Context)contextConstructor.newInstance(connection, NetworkDirection.LOGIN_TO_CLIENT, 98)
-			);
+			connection.setProtocol(ConnectionProtocol.LOGIN);
+			connection.setListener(new ClientHandshakePacketListenerImpl(
+					connection, Minecraft.getInstance(), null, statusMessage -> {}
+			));
+			Minecraft.getInstance().pendingConnection = connection;
+			context.setPacketHandled(true);
+			try {
+				handshakeChannel.reply(
+					new HandshakeMessages.C2SAcknowledge(),
+					(NetworkEvent.Context)contextConstructor.newInstance(connection, NetworkDirection.LOGIN_TO_CLIENT, 98)
+				);
+			}
+			catch (Exception e) {
+				logger.error(RESETMARKER, "Exception occurred when attempting to reply to reset packet.  Exception: " + e.getMessage());
+				context.setPacketHandled(false);
+				return;
+			}
+			complete = true;
 		}
-		catch (Exception e) {
-			logger.error(RESETMARKER, "Exception occurred when attempting to reply to reset packet.  Exception: " + e.getMessage());
-			context.setPacketHandled(false);
-			return;
+		finally {
+			if (!complete) {
+				ResetSendGuard.disarm(connection);
+			}
 		}
 		logger.info(RESETMARKER, "Reset complete.");
 	}
