@@ -2,6 +2,7 @@ package net.foxmcloud.clientresetpacket.mixin;
 
 import io.netty.channel.Channel;
 import net.foxmcloud.clientresetpacket.ClientDisconnectScreen;
+import net.foxmcloud.clientresetpacket.ResetSendGuard;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
@@ -27,6 +28,8 @@ public class MixinNetworkManager {
      */
     @Overwrite
     public void disconnect(Component reason) {
+        // Clear the #36 guard and the 1.18.2 "reset requested" mark, also when the channel is already closed.
+        ResetSendGuard.connectionClosed(this);
         if (this.channel.isOpen()) {
             this.channel.close().awaitUninterruptibly();
             this.disconnectedReason = reason;

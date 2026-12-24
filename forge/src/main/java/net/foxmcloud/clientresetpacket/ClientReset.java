@@ -104,6 +104,9 @@ public class ClientReset {
 		logger.info(RESETMARKER, "Received reset packet from server.");
 
 		if (!handleClear(context)) {
+			// The reset gives up here, before it arms the guard; stop dropping the PLAY packets that were held back
+			// since the reset packet arrived (the connection is being closed anyway, this just leaves nothing marked).
+			ResetSendGuard.clearResetRequested(connection);
 			return;
 		}
 
